@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.onnx
+*.pt
+models/
+experiments/results/raw/
+.ipynb_checkpoints/
