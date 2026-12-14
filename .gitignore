@@ -8,3 +8,7 @@ venv/
 models/
 experiments/results/raw/
 .ipynb_checkpoints/
+
+# generated testbed data (rebuild with: python -m testbed.seed_data)
+testbed/sandbox_data/
+.pytest_cache/

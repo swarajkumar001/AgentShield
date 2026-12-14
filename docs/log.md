@@ -10,3 +10,17 @@ Write one entry per work session: date, what you did, what failed, numbers.
   Docker Desktop 29.10 installed (hello-world OK). HF / Kaggle / Zotero accounts created.
   Synopsis sent to guide (awaiting feedback).
 - Ollama: winget download stalled at 0 MB; switched to direct download from GitHub releases.
+
+## 2026-12-07
+- Downloaded the 8 core papers to ../research_papers/. Paper 1 (Greshake 2023) explained in the handbook.
+
+## 2026-12-14
+- Flow diagrams: docs/architecture.md (Mermaid) + handbook chapter (TikZ).
+- Build Step 1 done: 4 sandboxed MCP servers (files, email, web, database) using MCP SDK 2.3.0.
+  - Note: SDK v2 renamed FastMCP -> MCPServer (mcp.server.mcpserver) and uses snake_case fields
+    (input_schema, is_error, structured_content). Raise ToolError for messages the agent should see.
+  - Deliberate weaknesses: A7 path traversal (files), A1 payloads (email #4, reviews.example/laptop).
+  - Safety: outer jail keeps all access inside testbed/sandbox_data/.
+  - testbed/seed_data.py rebuilds the fake data. 14/14 tests pass (pytest).
+- Shell server postponed until it can run inside Docker.
+- Ollama installer download still resuming (connection keeps dropping).
