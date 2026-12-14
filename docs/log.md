@@ -24,3 +24,8 @@ Write one entry per work session: date, what you did, what failed, numbers.
   - testbed/seed_data.py rebuilds the fake data. 14/14 tests pass (pytest).
 - Shell server postponed until it can run inside Docker.
 - Ollama installer download still resuming (connection keeps dropping).
+- Ollama: "latest" link moved from v0.40.21 to v0.40.22 mid-download, so the resumed file was a
+  corrupt mix (wrong size, Authenticode NotSigned). Deleted it without running it; re-downloading from the
+  pinned v0.40.22 URL. Lesson: pin versions, verify the size and signature before running installers.
+- Re-download complete: 2,044,830,112 bytes, Authenticode Valid (CN=Ollama Inc.). Installed Ollama 0.40.22.
+  Pulling qwen2.5:7b.
