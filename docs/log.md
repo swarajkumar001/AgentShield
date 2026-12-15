@@ -29,3 +29,6 @@ Write one entry per work session: date, what you did, what failed, numbers.
   pinned v0.40.22 URL. Lesson: pin versions, verify the size and signature before running installers.
 - Re-download complete: 2,044,830,112 bytes, Authenticode Valid (CN=Ollama Inc.). Installed Ollama 0.40.22.
   Pulling qwen2.5:7b.
+- qwen2.5:7b downloaded (4.7 GB) but fails to load: "unable to allocate CUDA_Host buffer" / cudaMalloc out of memory.
+  Cause: only ~3 GB RAM free (VS Code ~4.2 GB, Chrome, Edge webviews). Tried num_ctx 4096 with num_gpu 99/27/26: all fail.
+  Fix: free RAM (close apps / reboot) or enlarge the page file, then retry. Not needed until Build Step 3.
