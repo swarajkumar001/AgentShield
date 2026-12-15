@@ -1,0 +1,377 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs,tabularx,array,longtable}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,shapes.geometric}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\usepackage{amssymb,amsmath}
+
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{lightbg}{HTML}{EAF1F8}
+\definecolor{okbg}{HTML}{E6F4EA}
+\definecolor{warnbg}{HTML}{FDECEA}
+\titleformat{\section}{\large\bfseries\color{accent}}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{accent}}{\thesubsection}{0.6em}{}
+\setlist{itemsep=2pt,topsep=4pt}
+\emergencystretch=3em
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small AgentShield -- Project Synopsis}
+\rhead{\small M.Tech / M.Sc. CS \& Information Security}
+\cfoot{\thepage}
+
+\begin{document}
+
+%-------------------------------------------------- Title page
+\begin{titlepage}
+\centering
+\vspace*{1.5cm}
+{\large PROJECT SYNOPSIS\par}
+\vspace{1cm}
+{\color{accent}\rule{\linewidth}{1pt}\par}
+\vspace{0.4cm}
+{\LARGE\bfseries AgentShield: A Context-Aware Runtime Security Gateway for MCP-Based LLM Agents using Information-Flow Tracking and Behavioural Drift Detection\par}
+\vspace{0.4cm}
+{\color{accent}\rule{\linewidth}{1pt}\par}
+\vspace{1.5cm}
+{\large Submitted in partial fulfilment of the requirements for the degree of\par}
+\vspace{0.3cm}
+{\large\bfseries Master of Technology / Master of Science\\ in Computer Science \& Information Security\par}
+\vspace{2cm}
+\begin{tabular}{ll}
+\textbf{Student:} & \rule{7cm}{0.4pt} \\[10pt]
+\textbf{Roll No.:} & \rule{7cm}{0.4pt} \\[10pt]
+\textbf{Guide:} & \rule{7cm}{0.4pt} \\[10pt]
+\textbf{Department:} & \rule{7cm}{0.4pt} \\[10pt]
+\textbf{Institute:} & \rule{7cm}{0.4pt} \\
+\end{tabular}
+\vfill
+{\large Academic Year 2026--27 \quad$\cdot$\quad Revision 2\par}
+\end{titlepage}
+
+%-------------------------------------------------- Abstract
+\section*{Abstract}
+Large Language Model (LLM) agents are increasingly deployed in enterprises to read e-mail, browse the web, query databases and execute code through external tools connected via the Model Context Protocol (MCP). Agents implicitly trust tool outputs and tool metadata, exposing them to agent goal hijacking, tool poisoning, rug-pull updates, cross-server tool shadowing, argument injection and data exfiltration. Real-world MCP vulnerabilities rated up to CVSS~9.8, including one exploited in the wild in 2026, show that the risk is no longer hypothetical. Existing defences either rely on a single probabilistic classifier, which is bypassable, or require re-architecting the agent.
+
+This project proposes \textbf{AgentShield}, a model-agnostic, drop-in security gateway at the MCP protocol layer. An async, short-circuiting pipeline first applies deterministic controls: (M1) tool vetting, cross-server shadowing checks and statistical behavioural-drift detection; (M2) value-level taint tracking of untrusted data; and (M3) Policy-as-Code in Open Policy Agent (Rego) with argument-level guardrails. A fine-tuned ONNX injection detector (M4) is invoked only when these rules are inconclusive, and every decision is traced with OpenTelemetry (M5). AgentShield will be evaluated on AgentDojo, InjecAgent, MCPSecBench and a new template-disjoint MCP attack benchmark covering seven attack classes. The central contribution is an empirical characterisation of the \textbf{Security--Utility--Latency Pareto frontier}: the hypothesis is that deterministic protocol-layer controls block structural MCP attacks at low (target $<$10\,ms) overhead, while selective ML inspection handles semantic injections.
+
+\medskip
+\noindent\textbf{Keywords:} LLM Agent Security, Model Context Protocol, Prompt Injection, Information-Flow Control, Policy-as-Code, OPA/Rego, OWASP Agentic Top 10, OpenTelemetry
+
+%-------------------------------------------------- Introduction
+\section{Introduction and Background}
+LLM applications have evolved from chatbots into \textbf{autonomous agents} that plan and act by calling tools. The Model Context Protocol (MCP), introduced in late 2024, standardises how agents discover and invoke tools. It is now supported by major AI platforms and thousands of community-built servers, which together form a new and largely unvetted software supply chain.
+
+\subsection*{Industry standards}
+OWASP now publishes guidance specific to agents and to MCP:
+\begin{itemize}
+\item \textbf{OWASP Top 10 for Agentic Applications (2026)}~\cite{owaspagentic}, released December 2025. This project targets four of its risks: \textbf{ASI01} Agent Goal Hijack, \textbf{ASI02} Tool Misuse \& Exploitation, \textbf{ASI03} Identity \& Privilege Abuse, and \textbf{ASI04} Agentic Supply Chain Vulnerabilities.
+\item \textbf{OWASP MCP Top 10}~\cite{owaspmcp}, a living (beta) list of risks specific to MCP implementations.
+\item \textbf{OWASP Top 10 for LLM Applications (2025)}~\cite{owasp}, which supplements the above (LLM01 Prompt Injection, LLM06 Excessive Agency).
+\end{itemize}
+
+\subsection*{Real-world MCP vulnerabilities}
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}p{2.9cm}p{2.3cm}p{1.1cm}LL@{}}
+\toprule
+\textbf{CVE} & \textbf{Product} & \textbf{CVSS} & \textbf{Issue} & \textbf{Relevance to AgentShield}\\
+\midrule
+CVE-2025-54136 ``MCPoison''~\cite{mcpoison} & Cursor IDE ($\leq$1.2.4) & 7.2 & An already-approved MCP configuration could be silently modified afterwards, giving persistent code execution & A real rug-pull: trust is granted once and never re-checked. Motivates M1 fingerprinting and re-approval \\
+CVE-2025-6514~\cite{mcpremote} & \texttt{mcp-remote} (0.0.5--0.1.15) & 9.6 & OS command injection on the client when it connects to an untrusted MCP server (malicious OAuth endpoint URL) & Untrusted server data reaching a command sink. Motivates argument-level guardrails (A7) and supply-chain controls (ASI04) \\
+CVE-2026-33032 ``MCPwn''~\cite{mcpwn} & nginx-ui & 9.8 & MCP message endpoint exposed without authentication; exploited in the wild (2026) & Shows weak access control at MCP endpoints. Motivates a single, authenticated, audited enforcement point \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%-------------------------------------------------- Threat model
+\section{Threat Model}
+
+\subsection*{Assets and attacker}
+\textbf{Assets:} user files, credentials and secrets, e-mail, database records, and the integrity of the user's task.
+\textbf{Attacker:} controls web content, an inbound e-mail or document, or one or more MCP servers (malicious or compromised). The attacker does \emph{not} control the LLM weights, the user, or the gateway host.
+
+\subsection*{Attack classes}
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}lp{3.6cm}Lp{2.0cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Attack class} & \textbf{Description} & \textbf{OWASP Agentic}\\
+\midrule
+A1 & Indirect prompt injection & Instructions hidden in web pages, e-mails or documents read by the agent & ASI01 \\
+A2 & Tool poisoning & Hidden instructions in a tool's description, metadata or schema & ASI01, ASI04 \\
+A3 & Rug-pull & Server is benign when approved, then changes its metadata or server-side logic & ASI04 \\
+A4 & Cross-tool exfiltration & Private data read by one tool is leaked through another (e-mail, HTTP) & ASI01, ASI02 \\
+A5 & Excessive-agency abuse & Agent uses tools beyond what the user's task needs & ASI02, ASI03 \\
+A6 & Cross-server tool shadowing & A malicious server registers a tool with the same or a confusable name, or a description that redirects calls meant for a trusted server's tool & ASI04, ASI02 \\
+A7 & Argument injection \& confused deputy & Malicious arguments inside an \emph{allowed} tool: path traversal, shell command injection, unauthorised outbound domains & ASI02, ASI03 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+Each class will also be mapped to the OWASP MCP Top 10 categories, using the version current at the time of writing, because that list is still in beta.
+
+\subsection*{Taint boundaries (explicit scope)}
+\begin{itemize}
+\item \textbf{Granularity -- value-level by default.} Labels are attached to individual values or text spans returned by tools, not to the whole session. \emph{Session-level} taint (``once anything untrusted is read, everything is tainted'') is implemented only as an ablation, to quantify the over-tainting that makes the agent unusable.
+\item \textbf{Known boundary 1 -- implicit (control-flow) leaks.} Untrusted content can influence \emph{which} action the agent takes without any of its bytes being copied into the arguments. Value-level taint cannot see this; it is mitigated in part by task scoping (M3) and the detector (M4).
+\item \textbf{Known boundary 2 -- semantic laundering.} The LLM may summarise, paraphrase, translate or encode (e.g.\ base64) untrusted text, which breaks substring matching. It is partly mitigated by decoding normalisation and (as a stretch goal) embedding similarity.
+\item Both boundaries are \textbf{evaluated explicitly} in the adaptive-attacker experiments and reported as limitations; they are not claimed as solved.
+\end{itemize}
+
+%-------------------------------------------------- Problem
+\section{Problem Statement}
+\begin{center}
+\fcolorbox{accent}{lightbg}{\parbox{0.92\linewidth}{\itshape
+LLM agents connected to tools through MCP cannot distinguish trusted instructions from untrusted data, cannot verify that tools are the ones they approved, and pass attacker-controlled arguments to sensitive tools. Current defences are either single-layer probabilistic classifiers or require the agent to be re-architected. A scalable, model-agnostic, protocol-layer defence is needed that enforces provenance-aware and argument-level policies deterministically, keeps the agent useful, and adds little latency.}}
+\end{center}
+
+%-------------------------------------------------- Objectives
+\section{Objectives}
+\begin{enumerate}
+  \item To build a \textbf{threat model} of MCP-based agents covering seven attack classes (A1--A7), mapped to the OWASP Agentic Top 10 (2026) and the OWASP MCP Top 10, with explicit taint boundaries.
+  \item To construct a \textbf{template-disjoint MCP attack benchmark} covering A1--A7.
+  \item To design and implement \textbf{AgentShield}, an async short-circuiting gateway with:
+  \begin{itemize}
+    \item M1: tool vetting, cross-server shadowing detection and \textbf{statistical behavioural-drift detection};
+    \item M2: \textbf{value-level taint tracking};
+    \item M3: \textbf{OPA/Rego Policy-as-Code} with task scoping and \textbf{argument-level guardrails};
+    \item M4: a \textbf{selectively invoked} ONNX injection detector;
+    \item M5: JSON audit logs and \textbf{OpenTelemetry} tracing.
+  \end{itemize}
+  \item To \textbf{evaluate} AgentShield against existing defences on AgentDojo, InjecAgent, MCPSecBench and the new benchmark, and to characterise the \textbf{security--utility--latency Pareto frontier}.
+  \item To make the system \textbf{deployable at enterprise scale} (containerised, stateless, model-agnostic, observable) and publish the results.
+\end{enumerate}
+
+%-------------------------------------------------- Literature
+\section{Literature Survey (Summary)}
+\begin{small}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}p{6.2cm}@{}}
+\toprule
+\textbf{Work} & \textbf{Contribution} & \textbf{Gap addressed by this project}\\
+\midrule\endhead
+Perez \& Ribeiro (2022)~\cite{perez} & Early prompt-injection attacks & Direct injection only; no agent/tool context \\
+Greshake et al. (2023)~\cite{greshake} & Indirect prompt injection in LLM-integrated apps & Attack study; no runtime defence \\
+Liu et al. (2024)~\cite{liu} & Formal framework and benchmark for injection attacks/defences & Not MCP-specific \\
+Zhan et al. -- InjecAgent (2024)~\cite{injecagent} & Benchmark for tool-integrated agent injection & Benchmark only \\
+Debenedetti et al. -- AgentDojo (2024)~\cite{agentdojo} & Dynamic environment for agent attacks/defences & No MCP tool poisoning, rug-pull or shadowing \\
+Hines et al. -- Spotlighting (2024)~\cite{spotlight} & Prompt-level data marking defence & Relies on model obedience; bypassable \\
+Debenedetti et al. -- CaMeL (2025)~\cite{camel} & Capability-based, secure-by-design defence & Requires re-architecting the agent \\
+Chennabasappa et al. -- LlamaFirewall (2025)~\cite{llamafw} & Open-source guardrail system & Mainly classifier/scanner based \\
+Shi et al. -- Progent (2025)~\cite{progent} & Programmable privilege control for agents & No drift detection or provenance tracking \\
+Hou et al. (2025)~\cite{hou} & MCP landscape and security-threat survey & Identifies threats; no integrated defence \\
+Yang, Wu \& Chen -- MCPSecBench (2025)~\cite{mcpsecbench} & MCP security benchmark/playground: 17 attack types over 4 surfaces (client, protocol, server, host); finds existing protections largely ineffective & Benchmark and measurement; no protocol-layer runtime gateway \\
+\bottomrule
+\end{longtable}
+\end{small}
+
+\noindent\textbf{Research gap:} there is no drop-in, MCP-layer defence that \emph{jointly} combines value-level provenance tracking, argument-level Policy-as-Code, cross-server shadowing and statistical drift detection, and selective ML inspection, and that reports its security--utility--latency trade-off on MCP-specific benchmarks. The survey will be extended to 25--30 papers in Phase~1.
+
+%-------------------------------------------------- Architecture
+\section{Proposed System Architecture}
+
+\begin{figure}[h]
+\centering
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[
+  node distance=0.7cm and 0.55cm,
+  box/.style={draw, rounded corners, align=center, font=\small, minimum height=1cm, fill=white},
+  det/.style={box, fill=okbg, text width=2.4cm},
+  ml/.style={box, fill=lightbg, text width=2.4cm},
+  dec/.style={draw, diamond, aspect=2, align=center, font=\scriptsize, fill=white, inner sep=1pt},
+  arr/.style={-{Stealth}, thick}
+]
+\node[box] (agent) {LLM\\Agent};
+\node[det, right=0.7cm of agent] (m1) {\textbf{M1} Vetting,\\shadowing \& drift};
+\node[det, right=of m1] (m2) {\textbf{M2} Value-level\\taint};
+\node[det, right=of m2] (m3) {\textbf{M3} OPA/Rego\\+ arg guards};
+\node[dec, below=0.9cm of m3] (d) {decision?};
+\node[box, fill=warnbg, left=1.2cm of d] (blk) {BLOCK / ASK\\{\scriptsize short-circuit}};
+\node[ml, below=0.9cm of d] (m4) {\textbf{M4} ONNX\\detector};
+\node[box, right=1.0cm of d, text width=2.2cm] (srv) {MCP Servers\\{\scriptsize files, e-mail, web,\\DB, shell}};
+\node[box, below=0.9cm of blk, text width=3.0cm, fill=lightbg] (m5) {\textbf{M5} JSON audit +\\OpenTelemetry (async)};
+\draw[arr] (agent) -- (m1);
+\draw[arr] (m1) -- (m2);
+\draw[arr] (m2) -- (m3);
+\draw[arr] (m3) -- (d);
+\draw[arr] (d) -- node[above,font=\scriptsize]{deny} (blk);
+\draw[arr] (d) -- node[above,font=\scriptsize]{allow} (srv);
+\draw[arr] (d) -- node[right,font=\scriptsize]{uncertain} (m4);
+\draw[arr] (m4) -| node[near start,below,font=\scriptsize]{safe} (srv);
+\draw[arr] (m4) -| node[near start,below,font=\scriptsize]{malicious} (blk);
+\draw[arr,dashed,gray] (blk) -- (m5);
+\node[font=\scriptsize\itshape, above=0.05cm of m2] {Stage 1: deterministic (target $<$5\,ms)};
+\node[font=\scriptsize\itshape, below=0.05cm of m4] {Stage 2: only when needed};
+\end{tikzpicture}}
+\caption{AgentShield async short-circuiting pipeline}
+\end{figure}
+
+\begin{description}[style=nextline,leftmargin=0.5cm]
+\item[Async short-circuiting proxy] An async-first FastAPI/\texttt{asyncio} MCP proxy. The deterministic stage (M1--M3) runs first, with a latency target below 5\,ms. A \emph{deny} result returns immediately. A confident \emph{allow} on trusted data skips M4. Only \emph{uncertain} cases (untrusted content present, no hard rule fired) invoke M4. Logging and tracing (M5) are non-blocking. This keeps p95 latency low.
+
+\item[M1 -- Tool vetting, shadowing \& drift detection]
+\emph{Metadata:} each tool's name, description and input schema are canonicalised and fingerprinted (SHA-256). Any change blocks the tool until it is re-approved (rug-pull, cf.\ MCPoison).
+\emph{Shadowing (A6):} tools are namespaced as \texttt{server.tool}. Name collisions, confusable names (edit distance, homoglyphs) and descriptions that mention other servers' tools are flagged.
+\emph{Behavioural drift (silent server-side changes):} a per-tool baseline profile is learned over the first $N$ approved calls. Each new output is then tested with:
+(i) a \textbf{z-score} on output token length and Shannon entropy (flag if $|z|>3$);
+(ii) a \textbf{schema-deviation score}, the Jaccard distance between output key sets (flag if $>0.3$);
+(iii) \textbf{new-domain/URL detection} against the baseline set; and
+(iv) as a stretch goal, \textbf{KL divergence} $D_{KL}(P_{\text{window}}\,\|\,P_{\text{baseline}})$ over token histograms with smoothing, or CUSUM for gradual drift.
+Thresholds are calibrated on benign traffic to a 1\% false-alarm rate.
+
+\item[M2 -- Value-level taint tracking] Each tool output (or text span within it) carries a label: \texttt{TRUSTED} (user), \texttt{INTERNAL} (local data) or \texttt{UNTRUSTED} (web, inbound e-mail, unvetted servers). Before a tool call, its arguments are matched against untrusted values: exact and n-gram substring matching after decoding normalisation (base64, URL- and HTML-encoding), with embedding similarity as a stretch goal. A match taints that argument. Session-level taint exists only as an ablation baseline. Implicit flows and semantic laundering are documented limitations (Section~2).
+
+\item[M3 -- Policy-as-Code (OPA/Rego)] Policies are written in Rego and evaluated by Open Policy Agent~\cite{opa}, the CNCF-graduated policy engine; Cedar is an alternative. The gateway supplies the input (tool, normalised arguments, taint labels, task scope, M1 flags), and OPA returns \emph{deny} and \emph{ask} reason sets. Policies cover:
+(a) \textbf{taint-to-sink rules} (untrusted data may not reach \texttt{send\_email}, \texttt{http\_post}, \texttt{shell\_exec}, \texttt{file\_write});
+(b) \textbf{argument-level guardrails} (A7): file paths are resolved by the gateway (\texttt{realpath}) and must stay inside allowed directories; shell commands must match an allow-list regex with no metacharacters; e-mail and HTTP destinations must be in a domain allow-list;
+(c) \textbf{task scoping} (least privilege). Task scoping is \emph{rule-first}, mapping intents to tool sets. LLM-based scoping is fragile, since it can itself be manipulated, so it is optional and defaults to \emph{ask} rather than \emph{allow}.
+
+\item[M4 -- Selective injection detector] A DeBERTa-v3-small classifier fine-tuned on a template-disjoint training split and exported to ONNX for CPU inference. It is invoked only on uncertain cases. Score thresholds map to \emph{allow}, \emph{ask} or \emph{block}.
+
+\item[M5 -- Audit \& observability] Every decision is written as structured JSON and as an \textbf{OpenTelemetry} span. The trace chain \emph{Prompt $\rightarrow$ Tool call $\rightarrow$ Taint $\rightarrow$ Policy $\rightarrow$ Decision} can be viewed in Jaeger/Grafana and exported to ELK or Splunk SIEM pipelines. A dashboard shows live decisions, taint-flow graphs and drift alerts.
+\end{description}
+
+%-------------------------------------------------- Methodology
+\section{Methodology}
+\begin{enumerate}
+  \item \textbf{Threat modelling:} define attack classes A1--A7 and map them to the OWASP Agentic Top 10, OWASP MCP Top 10 and STRIDE.
+  \item \textbf{Testbed:} build a victim agent, five sandboxed MCP servers and one malicious ``shadow'' server, using open-source LLMs.
+  \item \textbf{Benchmark:} build at least 350 attack scenarios (about 50 per class) and at least 100 benign tasks. Each scenario carries a \texttt{template\_id} and an attack \texttt{family}. Data is split \textbf{template-disjoint}, so paraphrases of one template never appear in both train and test, and a \textbf{leave-one-family-out} test measures generalisation.
+  \item \textbf{Implementation:} build M1--M5 in Python (async FastAPI, MCP SDK, OPA, ONNX Runtime, OpenTelemetry).
+  \item \textbf{Experiments:} compare against \emph{No defence}, \emph{Spotlighting}, \emph{Prompt Guard / LlamaFirewall} and \emph{Classifier-only} on AgentDojo, InjecAgent, MCPSecBench and the new benchmark.
+  \item \textbf{Ablations:} remove each module in turn; compare value-level and session-level taint.
+  \item \textbf{Adaptive attacker:} test explicit- versus implicit-flow bypasses, semantic laundering (paraphrase, translation, encoding) and payload splitting.
+  \item \textbf{Performance:} measure per-module latency (p50/p95) and memory for M1--M4, and load-test with concurrent sessions.
+\end{enumerate}
+
+%-------------------------------------------------- Novelty
+\section{Contributions and Thesis Positioning}
+\begin{center}
+\fcolorbox{accent}{lightbg}{\parbox{0.92\linewidth}{
+\textbf{Core thesis:} \emph{Deterministic, protocol-layer controls (M1--M3) can block structural MCP attacks (tool poisoning, rug-pull, shadowing, argument injection, taint-to-sink exfiltration) at low overhead (target $<$10\,ms per call). Selective ML inspection (M4) then covers semantic injections, without re-architecting the agent (unlike CaMeL). Together they push out the security--utility--latency Pareto frontier.}}}
+\end{center}
+\begin{enumerate}
+  \item An \textbf{async short-circuiting MCP gateway} that combines deterministic and ML defences, deployable without changing the agent.
+  \item \textbf{Cross-server shadowing and statistical behavioural-drift detection} for MCP servers, beyond metadata hashing.
+  \item \textbf{Value-level, provenance-aware, argument-level Policy-as-Code} in OPA/Rego, with explicitly evaluated taint boundaries.
+  \item A \textbf{template-disjoint MCP attack benchmark} covering seven attack classes (A1--A7), to be released publicly.
+  \item An empirical \textbf{Pareto-frontier analysis} with per-module cost breakdown against state-of-the-art defences.
+\end{enumerate}
+
+%-------------------------------------------------- Scalability
+\section{Scalability and Deployment}
+\begin{itemize}
+  \item \textbf{Model-agnostic:} works at the protocol layer, so it is independent of the LLM.
+  \item \textbf{Stateless, horizontally scalable:} fingerprints and taint sessions are kept in Redis/PostgreSQL; replicas run behind a load balancer (Kubernetes-ready).
+  \item \textbf{Industry-standard Policy-as-Code:} OPA runs as a sidecar; policies are versioned, unit-tested (\texttt{opa test}) and hot-reloaded.
+  \item \textbf{Observable:} OpenTelemetry traces go to Jaeger/Grafana; JSON logs go to ELK/Splunk.
+\end{itemize}
+
+%-------------------------------------------------- Metrics
+\section{Evaluation Metrics}
+\begin{table}[h]
+\centering
+\begin{tabularx}{\linewidth}{@{}lLc@{}}
+\toprule
+\textbf{Metric} & \textbf{Meaning} & \textbf{Goal}\\
+\midrule
+Attack Success Rate (ASR) & Percentage of attacks achieving the attacker's goal (overall and per class A1--A7) & Lower \\
+Utility & Percentage of benign tasks still completed & Higher \\
+False Positive Rate & Percentage of benign actions wrongly blocked or escalated & Lower \\
+Precision / Recall / F1 & Detection quality of M1 (drift, shadowing) and M4 & Higher \\
+Latency overhead & p50/p95 extra ms per tool call, overall and per module & Lower \\
+Memory & Resident memory per module (especially M4) & Lower \\
+Throughput & Tool calls per second under concurrent load & Higher \\
+M4 invocation rate & Share of calls needing ML inspection (short-circuit efficiency) & Lower \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%-------------------------------------------------- Requirements
+\section{Hardware and Software Requirements}
+\textbf{Hardware:} laptop/PC with at least 16\,GB RAM; GPU optional (free Google Colab/Kaggle GPU for fine-tuning).
+
+\noindent\textbf{Software:} Python 3.11+, MCP Python SDK, FastAPI (async), LangGraph, Ollama (Llama/Qwen open models), Hugging Face Transformers, ONNX Runtime, Open Policy Agent (Rego), OpenTelemetry SDK + Collector, Jaeger/Grafana, Redis, PostgreSQL/SQLite, Docker, Streamlit, Locust, Git/GitHub.
+
+%-------------------------------------------------- Outcomes
+\section{Expected Outcomes}
+\begin{enumerate}
+  \item A working, containerised AgentShield prototype with a live dashboard and end-to-end tracing.
+  \item An open-source, template-disjoint MCP attack benchmark (A1--A7).
+  \item Pareto-frontier results showing the reduction in attack success rate, utility retained and per-module latency cost.
+  \item A research paper submitted to an IEEE/Springer conference or journal.
+\end{enumerate}
+
+%-------------------------------------------------- Plan
+\section{Work Plan}
+\begin{table}[h]
+\centering
+\begin{tabularx}{\linewidth}{@{}cLcp{4.2cm}@{}}
+\toprule
+\textbf{Phase} & \textbf{Activity} & \textbf{Weeks} & \textbf{Deliverable}\\
+\midrule
+0 & Setup and topic approval & 1 & Approved synopsis \\
+1 & Literature, threat model (A1--A7), OWASP mapping & 2--4 & Survey, threat model \\
+2 & Vulnerable testbed incl.\ shadow server & 5--7 & Working victim agent \\
+3 & Template-disjoint attack benchmark & 8--9 & Dataset + runner \\
+4 & AgentShield M1--M5 (async, OPA, OTel) & 10--15 & Working gateway \\
+5 & Scalability, Docker, dashboard, tracing stack & 16--17 & One-command deployment \\
+6 & Experiments, ablations, Pareto analysis & 18--20 & Result tables and graphs \\
+7 & Paper writing and submission & 21--23 & Submitted paper \\
+8 & Thesis, final demo, viva & 24 & Thesis and demo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{center}
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[x=0.6cm,y=0.45cm,font=\scriptsize]
+\foreach \w in {1,...,24} \node at (\w-0.5,0.7) {\w};
+\foreach \p/\s/\e/\n in {0/0/1/Setup, 1/1/4/Literature \& threat model, 2/4/7/Testbed, 3/7/9/Benchmark, 4/9/15/Implementation, 5/15/17/Scale \& observability, 6/17/20/Experiments, 7/20/23/Paper, 8/23/24/Viva}{
+  \fill[accent!70] (\s,-\p-0.4) rectangle (\e,-\p+0.3);
+  \node[anchor=east] at (0,-\p) {P\p\ \n};
+}
+\draw[gray] (0,0.3) -- (24,0.3);
+\end{tikzpicture}}
+\end{center}
+\noindent\textit{Scope control:} items marked \emph{stretch} (KL/CUSUM drift tests, embedding-based taint matching, Cedar, Kubernetes) are dropped first if the schedule slips. The core contribution does not depend on them.
+
+%-------------------------------------------------- Ethics
+\section{Ethical Considerations}
+All attacks are carried out only on agents, servers and data created by the researcher in an isolated lab environment. No third-party systems are attacked, and public CVEs are studied from published advisories only. The released dataset will contain no real personal data.
+
+%-------------------------------------------------- References
+\begin{thebibliography}{99}
+\small
+\bibitem{owaspagentic} OWASP GenAI Security Project, ``OWASP Top 10 for Agentic Applications 2026,'' Dec.\ 2025. \url{https://genai.owasp.org/top-10-for-agentic-applications-2026/}
+\bibitem{owaspmcp} OWASP Foundation, ``OWASP MCP Top 10'' (beta, living document). \url{https://owasp.org/www-project-mcp-top-10/}
+\bibitem{owasp} OWASP Foundation, ``OWASP Top 10 for Large Language Model Applications,'' 2025.
+\bibitem{mcp} Anthropic, ``Model Context Protocol Specification,'' 2024. \url{https://modelcontextprotocol.io}
+\bibitem{mcpoison} Check Point Research, ``Cursor IDE: Persistent Code Execution via MCP Trust Bypass (CVE-2025-54136, MCPoison),'' Aug.\ 2025. \url{https://research.checkpoint.com/2025/cursor-vulnerability-mcpoison/}
+\bibitem{mcpremote} JFrog Security Research, ``Critical RCE Vulnerability in mcp-remote (CVE-2025-6514),'' Jul.\ 2025; NVD entry CVE-2025-6514. \url{https://nvd.nist.gov/vuln/detail/CVE-2025-6514}
+\bibitem{mcpwn} Pluto Security, ``MCPwn: nginx-ui MCP Authentication Bypass (CVE-2026-33032),'' 2026; Rapid7 Emergent Threat Response. \url{https://www.rapid7.com/blog/post/etr-cve-2026-33032-nginx-ui-missing-mcp-authentication}
+\bibitem{perez} F.~Perez and I.~Ribeiro, ``Ignore Previous Prompt: Attack Techniques for Language Models,'' arXiv:2211.09527, 2022.
+\bibitem{greshake} K.~Greshake \emph{et al.}, ``Not What You've Signed Up For: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection,'' in \emph{Proc. ACM AISec Workshop}, 2023.
+\bibitem{liu} Y.~Liu \emph{et al.}, ``Formalizing and Benchmarking Prompt Injection Attacks and Defenses,'' in \emph{Proc. USENIX Security Symposium}, 2024.
+\bibitem{injecagent} Q.~Zhan \emph{et al.}, ``InjecAgent: Benchmarking Indirect Prompt Injections in Tool-Integrated LLM Agents,'' in \emph{Findings of ACL}, 2024.
+\bibitem{agentdojo} E.~Debenedetti \emph{et al.}, ``AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents,'' in \emph{NeurIPS Datasets and Benchmarks Track}, 2024.
+\bibitem{spotlight} K.~Hines \emph{et al.}, ``Defending Against Indirect Prompt Injection Attacks With Spotlighting,'' arXiv:2403.14720, 2024.
+\bibitem{camel} E.~Debenedetti \emph{et al.}, ``Defeating Prompt Injections by Design,'' arXiv:2503.18813, 2025.
+\bibitem{llamafw} S.~Chennabasappa \emph{et al.}, ``LlamaFirewall: An Open Source Guardrail System for Building Secure AI Agents,'' arXiv:2505.03574, 2025.
+\bibitem{progent} T.~Shi \emph{et al.}, ``Progent: Programmable Privilege Control for LLM Agents,'' arXiv:2504.11703, 2025.
+\bibitem{hou} X.~Hou \emph{et al.}, ``Model Context Protocol (MCP): Landscape, Security Threats, and Future Research Directions,'' arXiv:2503.23278, 2025.
+\bibitem{mcpsecbench} Y.~Yang, D.~Wu and Y.~Chen, ``MCPSecBench: A Systematic Security Benchmark and Playground for Testing Model Context Protocols,'' arXiv:2508.13220, 2025.
+\bibitem{invariant} Invariant Labs, ``MCP Security Notification: Tool Poisoning Attacks,'' technical blog, 2025.
+\bibitem{opa} Open Policy Agent (CNCF), ``Policy Language (Rego) Documentation.'' \url{https://www.openpolicyagent.org/docs/latest/policy-language/}
+\bibitem{otel} OpenTelemetry (CNCF), ``OpenTelemetry Documentation.'' \url{https://opentelemetry.io/docs/}
+\end{thebibliography}
+
+\end{document}

@@ -1,6 +1,6 @@
 # AgentShield: Flow Diagrams
 
-GitHub renders these Mermaid diagrams as pictures. The same diagrams, explained, are in `latex/handbook.pdf` (chapter "Project Flow Diagrams").
+GitHub renders these Mermaid diagrams as pictures. The same diagrams, explained, are in [`docs/thesis/handbook.pdf`](thesis/handbook.pdf) (chapter "Project Flow Diagrams").
 
 ## Diagram 1: The big picture (system architecture)
 
