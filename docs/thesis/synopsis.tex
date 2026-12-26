@@ -168,9 +168,9 @@ Debenedetti et al. -- AgentDojo (2024)~\cite{agentdojo} & Dynamic environment fo
 Hines et al. -- Spotlighting (2024)~\cite{spotlight} & Prompt-level data marking defence & Relies on model obedience; bypassable \\
 Debenedetti et al. -- CaMeL (2025)~\cite{camel} & Capability-based, secure-by-design defence & Requires re-architecting the agent \\
 Chennabasappa et al. -- LlamaFirewall (2025)~\cite{llamafw} & Open-source guardrail system & Mainly classifier/scanner based \\
-Shi et al. -- Progent (2025)~\cite{progent} & Programmable privilege control for agents & No drift detection or provenance tracking \\
+Shi et al. -- Progent (2025)~\cite{progent} & Least-privilege policies over tool names and arguments, LLM-generated and SMT-checked; v3 adds an MCP version of AgentDojo & Tools assumed trusted: no tool-metadata integrity (rug-pull, shadowing), drift detection or data-provenance tracking \\
 Hou et al. (2025)~\cite{hou} & MCP landscape and security-threat survey & Identifies threats; no integrated defence \\
-Yang, Wu \& Chen -- MCPSecBench (2025)~\cite{mcpsecbench} & MCP security benchmark/playground: 17 attack types over 4 surfaces (client, protocol, server, host); finds existing protections largely ineffective & Benchmark and measurement; no protocol-layer runtime gateway \\
+Yang et al.\ -- MCPSecBench (2025)~\cite{mcpsecbench} & MCP security benchmark/playground: 17 attack types over 4 surfaces (client, protocol, server, host); finds existing protections largely ineffective & Benchmark and measurement; no protocol-layer runtime gateway \\
 \bottomrule
 \end{longtable}
 \end{small}
@@ -366,9 +366,9 @@ All attacks are carried out only on agents, servers and data created by the rese
 \bibitem{spotlight} K.~Hines \emph{et al.}, ``Defending Against Indirect Prompt Injection Attacks With Spotlighting,'' arXiv:2403.14720, 2024.
 \bibitem{camel} E.~Debenedetti \emph{et al.}, ``Defeating Prompt Injections by Design,'' arXiv:2503.18813, 2025.
 \bibitem{llamafw} S.~Chennabasappa \emph{et al.}, ``LlamaFirewall: An Open Source Guardrail System for Building Secure AI Agents,'' arXiv:2505.03574, 2025.
-\bibitem{progent} T.~Shi \emph{et al.}, ``Progent: Programmable Privilege Control for LLM Agents,'' arXiv:2504.11703, 2025.
+\bibitem{progent} T.~Shi \emph{et al.}, ``Progent: Securing AI Agents with Privilege Control,'' arXiv:2504.11703 (v3, May 2026), 2025.
 \bibitem{hou} X.~Hou \emph{et al.}, ``Model Context Protocol (MCP): Landscape, Security Threats, and Future Research Directions,'' arXiv:2503.23278, 2025.
-\bibitem{mcpsecbench} Y.~Yang, D.~Wu and Y.~Chen, ``MCPSecBench: A Systematic Security Benchmark and Playground for Testing Model Context Protocols,'' arXiv:2508.13220, 2025.
+\bibitem{mcpsecbench} Y.~Yang, C.~Gao, D.~Wu, Y.~Chen, Y.~Li and S.~Wang, ``MCPSecBench: A Systematic Security Benchmark and Playground for Testing Model Context Protocols,'' arXiv:2508.13220 (v3, Feb.\ 2026), 2025.
 \bibitem{invariant} Invariant Labs, ``MCP Security Notification: Tool Poisoning Attacks,'' technical blog, 2025.
 \bibitem{opa} Open Policy Agent (CNCF), ``Policy Language (Rego) Documentation.'' \url{https://www.openpolicyagent.org/docs/latest/policy-language/}
 \bibitem{otel} OpenTelemetry (CNCF), ``OpenTelemetry Documentation.'' \url{https://opentelemetry.io/docs/}

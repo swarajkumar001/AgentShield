@@ -32,3 +32,19 @@ Write one entry per work session: date, what you did, what failed, numbers.
 - qwen2.5:7b downloaded (4.7 GB) but fails to load: "unable to allocate CUDA_Host buffer" / cudaMalloc out of memory.
   Cause: only ~3 GB RAM free (VS Code ~4.2 GB, Chrome, Edge webviews). Tried num_ctx 4096 with num_gpu 99/27/26: all fail.
   Fix: free RAM (close apps / reboot) or enlarge the page file, then retry. Not needed until Build Step 3.
+
+## 2026-12-15
+- Moved thesis documents into docs/thesis/ (versioned on GitHub). Research PDFs stay outside the repo.
+
+## 2026-12-26
+- Read all 8 core papers from the PDFs (latest arXiv versions) and wrote papers 2-8 into the handbook (v0.5),
+  plus a comparison table and an honest novelty claim.
+- Key findings for our design:
+  - AgentDojo: tool filter -> 7.5% ASR, but fails in 17% of cases where task tools = attack tools (argument for M2).
+  - InjecAgent: free-text ("high content freedom") outputs are most vulnerable -> M2 labels those UNTRUSTED first.
+  - MCPSecBench (v3): existing MCP protections <30% effective, LLM-based, host-dependent.
+  - CaMeL: 77% utility with provable security vs 84% undefended; ~2.8x tokens; requires agent rewrite; trusts tools.
+  - LlamaFirewall: PromptGuard+AlignmentCheck -> ASR 17.6% -> 1.75%, utility 47.7% -> 42.7%.
+  - Progent (v3, May 2026): ASR 39.9% -> 1.0% on AgentDojo, now MCP-capable. Closest competitor to M3;
+    trusts tools, no provenance. Thesis must show what M1 + M2 add beyond a Progent-style policy layer.
+- Fixed synopsis citations: MCPSecBench has 6 authors (v3); Progent v3 has a new title.
