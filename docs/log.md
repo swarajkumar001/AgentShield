@@ -48,3 +48,11 @@ Write one entry per work session: date, what you did, what failed, numbers.
   - Progent (v3, May 2026): ASR 39.9% -> 1.0% on AgentDojo, now MCP-capable. Closest competitor to M3;
     trusts tools, no provenance. Thesis must show what M1 + M2 add beyond a Progent-style policy layer.
 - Fixed synopsis citations: MCPSecBench has 6 authors (v3); Progent v3 has a new title.
+- Revision 3: compared AgentShield with a "Zero-Trust Policy & Sandboxing Layer for LLM Agents Using MCP"
+  design (~85% overlap; AgentShield was a superset except for capability tokens and sandboxing). Added:
+  - D-17 per-call capability tokens: M3 mints an HMAC-SHA256 token (task, server.tool, schema pin, args hash,
+    taint ceiling, nonce, expiry <=30 s, single use); the forwarder verifies it right before dispatch.
+    Stops TOCTOU, argument swap and replay; gives cryptographic audit evidence. Key from env, never committed.
+  - D-18 zero-trust framing (NIST SP 800-207); Docker sandboxing of untrusted servers = stretch goal.
+  - D-11 Progent-style policy-only baseline; D-03 novelty restated.
+  - Updated synopsis (11 pp), roadmap (16 pp, new Step 4.5), handbook v0.6 (53 pp), architecture.md, README.

@@ -7,6 +7,8 @@ GitHub renders these Mermaid diagrams as pictures. The same diagrams, explained,
 Every tool call from the agent passes through AgentShield before it reaches a tool server.
 The agent and the tool servers never talk directly.
 
+AgentShield follows **zero trust** (NIST SP 800-207): no tool, server or tool output is trusted by default, and every call is verified. Every allowed call carries a signed, single-use **capability token** (Revision 3, D-17).
+
 ```mermaid
 flowchart LR
     U([User]) -->|task| A[AI Agent<br/>LLM via Ollama]
@@ -14,9 +16,12 @@ flowchart LR
 
     subgraph G[AgentShield Gateway]
         direction TB
-        S1[Stage 1: fast, rule-based, under 5 ms<br/>M1 Vetting -> M2 Taint -> M3 Policy]
+        S1[Stage 1: fast, rule-based, under 5 ms<br/>M1 Schema pinning -> M2 Taint -> M3 Policy]
         S2[Stage 2: only if unsure<br/>M4 ML Detector]
+        TOK[M3 mints capability token<br/>Forwarder verifies it]
         S1 -->|uncertain| S2
+        S1 -->|allow| TOK
+        S2 -->|allow| TOK
     end
 
     G -->|allowed call| T1[files server]
@@ -64,7 +69,11 @@ flowchart TD
     ASK[[Ask the human]] -->|approve| FWD
     ASK -->|reject| BLOCK
 
-    FWD[Forward the call to the real tool] --> RES[Tool returns result]
+    FWD[M3 mints a capability token<br/>task, server.tool, schema pin, args hash,<br/>taint ceiling, nonce, expiry 30 s, HMAC-SHA256] --> VER
+    VER{Forwarder verifies the token<br/>signature, expiry, unused nonce,<br/>args hash and schema still match?}
+    VER -->|mismatch: swap, replay, expired| BLOCK
+    VER -->|valid| SEND[Send the call to the real tool]
+    SEND --> RES[Tool returns result]
     RES --> LABEL[M2 labels the result<br/>TRUSTED / INTERNAL / UNTRUSTED]
     LABEL --> BACK([Result goes back to agent])
 
@@ -88,7 +97,7 @@ flowchart TD
     B5[Step 5: Attack benchmark dataset] --> B6
     B6[Step 6: Gateway proxy skeleton<br/>pass-through, no checks] --> B7
     B7[Step 7: M5 logging first<br/>so we can see everything] --> B8
-    B8[Step 8: M1 -> M2 -> M3 -> M4<br/>one module at a time, each with tests] --> B9
+    B8[Step 8: M1 -> M2 -> M3 + capability tokens -> M4<br/>one module at a time, each with tests] --> B9
     B9[Step 9: Experiments + graphs] --> B10
     B10[Step 10: Paper + thesis]
 
@@ -96,4 +105,4 @@ flowchart TD
     style B2 fill:#ffd27f,stroke:#c77700
 ```
 
-**Step 1 is done** (green): 4 sandboxed servers plus 14 tests. **Next: Step 2** (orange). The shell server will be added once Docker is used for sandboxing.
+**Step 1 is done** (green): 4 sandboxed servers plus 14 tests. **Next: Step 2** (orange). The shell server will be added once Docker is used for sandboxing. Running untrusted MCP servers in their own Docker sandbox (no network, read-only mounts) is a stretch goal (D-18).

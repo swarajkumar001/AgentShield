@@ -69,7 +69,7 @@ This handbook is written for someone starting from zero. It explains:
 It is updated after every work session.
 \end{minipage}
 \vfill
-{\large Handbook version 0.5 \quad$\cdot$\quad Current: \textbf{8 papers explained; Build Step 1 done} \quad$\cdot$\quad updated 26 December 2026\par}
+{\large Handbook version 0.6 \quad$\cdot$\quad Current: \textbf{Revision 3 (zero trust + capability tokens); 8 papers explained; Build Step 1 done} \quad$\cdot$\quad updated 26 December 2026\par}
 \end{titlepage}
 
 \tableofcontents
@@ -134,14 +134,14 @@ AgentShield is a \textbf{security guard standing between the AI and its tools}. 
 \midrule
 M1 ID check & Is this the same tool I approved? Has it changed? Is it a fake copy? & A guard checking ID cards \\
 M2 Data labels & Stamps data ``safe'' (from you) or ``unsafe'' (from internet/e-mail) and follows it & Labelling food from unknown sources \\
-M3 Rulebook & Fixed rules, e.g.\ ``unsafe data can never be e-mailed out'' & Company security policy \\
+M3 Rulebook + pass & Fixed rules, e.g.\ ``unsafe data can never be e-mailed out''; if allowed, issues a signed one-time \emph{capability token} for exactly that call & Company security policy + a stamped one-time gate pass \\
 M4 Smart detector & Small AI that spots hidden instructions; used only when the rules are unsure & Sniffer dog for suspicious bags \\
 M5 CCTV & Records every decision and why it was made & Security cameras and logbook \\
 \bottomrule
 \end{tabularx}
 
 \section{What is new about it}
-Most existing defences use \emph{only} a smart detector, which hackers can fool by rewording their attack. Other defences are strong but require \emph{rebuilding the whole AI system}. AgentShield is a \textbf{plug-in guard}. It works with any AI without changing it, and it combines \textbf{fixed rules} (hard to fool) with a \textbf{smart detector} (catches clever tricks).
+Most existing defences use \emph{only} a smart detector, which hackers can fool by rewording their attack. Other defences are strong but require \emph{rebuilding the whole AI system}. AgentShield is a \textbf{plug-in guard}. It works with any AI without changing it, and it combines \textbf{fixed rules} (hard to fool) with a \textbf{smart detector} (catches clever tricks). It follows \textbf{zero trust}: it trusts \emph{nothing} by default, not even the tools themselves.
 
 \simple{AgentShield is a security guard for AI assistants. It checks every action the AI takes, so hackers cannot trick the AI into leaking data or doing harmful things, while the AI stays useful and fast.}
 
@@ -307,6 +307,55 @@ Our rules cover three things:
 \end{enumerate}
 \tip{\textbf{Least privilege} is a core security principle: give each user or program only the permissions it needs for the current job, and nothing more.}
 
+\section{Zero trust (the whole design idea)}
+\simple{Old security was like a castle: once you are inside the walls, everyone trusts you. Zero trust says: \textbf{never trust, always verify}. Being ``inside'' means nothing. Every request is checked, every time.}
+Zero trust is defined by the US standards body NIST in \textbf{SP 800-207} (2020), and most large companies now follow it. Mapped onto AgentShield:
+\begin{itemize}
+\item \textbf{No implicit trust in tools.} An MCP server you installed yesterday is not trusted today: its description is re-checked against its pinned fingerprint (M1).
+\item \textbf{No implicit trust in data.} Text from the web, e-mail or a tool output is UNTRUSTED until proven otherwise (M2).
+\item \textbf{Every call is decided separately}, using the current task, the data labels and the rules (M3), never ``it was fine last time''.
+\item \textbf{Least privilege per call}: permission covers \emph{one} exact action, then expires (the capability token, below).
+\item \textbf{Log everything} (M5), so every decision can be checked later.
+\end{itemize}
+\tip{``Zero trust'' is a framing, not a new module. Saying it in your viva shows you know the industry vocabulary, but the real contribution is \emph{how} each check is done.}
+
+\section{Per-call capability tokens (new in Revision 3, part of M3)}
+\simple{When the guard says ``yes'', it does not just wave the call through. It writes a \textbf{one-time signed pass} that says exactly \emph{which tool}, with \emph{which arguments}, for \emph{which task}, valid for \emph{30 seconds}, usable \emph{once}. Just before the call goes out, the gate checks the pass. If anything is different, the call is blocked.}
+
+\story{A cinema ticket shows the film, seat, date and time, and the usher tears it when you enter. You cannot use it for another film, give it to a friend for tomorrow, or reuse it. A capability token is a cinema ticket for one tool call.}
+
+\textbf{What is inside a token:}
+
+\noindent\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+\textbf{Field} & \textbf{Meaning}\\
+\midrule
+\texttt{task\_id} & Which user task this belongs to \\
+\texttt{tool} & e.g.\ \texttt{email.send\_email} (server + tool name) \\
+\texttt{schema\_fp} & The M1 SHA-256 fingerprint of the tool as approved \\
+\texttt{args\_sha256} & SHA-256 of the exact arguments (written in one fixed, canonical JSON form) \\
+\texttt{taint\_max} & The worst data label allowed in this call \\
+\texttt{nonce} & A random number, so each token is unique and can be used only once \\
+\texttt{exp} & Expiry time (at most 30\,s later) \\
+signature & HMAC-SHA256 over all of the above, made with a secret key that only the gateway knows \\
+\bottomrule
+\end{tabularx}
+
+\textbf{HMAC in one line:} HMAC is a ``keyed hash''. Anyone can compute a SHA-256 hash, but only someone holding the secret key can produce the right HMAC. So a token cannot be forged or edited without the key. We use Python's built-in \texttt{hmac} module, and the key lives in an environment variable that is \textbf{never committed to Git}.
+
+\textbf{What it stops:}
+\begin{enumerate}
+\item \textbf{TOCTOU (time-of-check to time-of-use):} the arguments are checked at one moment and used a moment later; if something changes them in between, the check was useless. The token binds the \emph{checked} arguments to the \emph{sent} ones.
+\item \textbf{Argument swap:} approval was for \texttt{to=boss@company.test}, but the call sent has \texttt{to=attacker@evil.test}. The hash no longer matches, so the call is blocked.
+\item \textbf{Replay:} reusing an old approval. The nonce was already used, or the token has expired.
+\item \textbf{Stale approval after a rug pull:} the tool's fingerprint changed, so \texttt{schema\_fp} no longer matches.
+\end{enumerate}
+
+\warn{Be honest in the viva: inside one Python process, the token mostly protects against \emph{our own bugs} and future changes to the code. Its real power appears when the \textbf{decision point} (M3) and the \textbf{enforcement point} (the forwarder, or the tool server itself) are \emph{separate} programs, as in scaled deployments. It also gives \textbf{cryptographic audit evidence}: the log can prove exactly what was approved. The idea comes from \textbf{macaroons} (Google, NDSS 2014), authorisation tokens that can be narrowed but never widened.}
+
+\section{Sandboxing the tool servers (stretch goal)}
+An untrusted MCP server could also be run inside a Docker container with no network and read-only folders, so that even a malicious server cannot reach your files. This is good engineering practice, but it is \emph{operations, not research}, so it is a stretch goal (decision D-18).
+
 \section{The machine-learning detector (M4)}
 \simple{We teach a small AI model by showing it many examples labelled ``attack'' or ``normal''. It learns to spot suspicious text on its own.}
 \begin{itemize}
@@ -353,7 +402,7 @@ p50 / p95 & Typical (50\%) and worst-normal (95\%) time & Low \\
 \end{tabularx}
 
 \section{Baselines}
-A \textbf{baseline} is something to compare against. We compare AgentShield with: no defence at all, Spotlighting, Meta's Prompt Guard / LlamaFirewall, and a classifier-only defence. Saying ``we reduced ASR from 70\% to 5\%'' only means something next to these other numbers.
+A \textbf{baseline} is something to compare against. We compare AgentShield with: no defence at all, Spotlighting, Meta's Prompt Guard / LlamaFirewall, a classifier-only defence, and a \textbf{Progent-style policy-only} defence (argument rules without M1 and M2; added in Revision 3 to show what M1 and M2 add). Saying ``we reduced ASR from 70\% to 5\%'' only means something next to these other numbers.
 
 \section{Benchmarks}
 A \textbf{benchmark} is a standard set of test cases that everyone uses, so results can be compared. We use AgentDojo, InjecAgent and MCPSecBench, plus our own MCP attack dataset.
@@ -380,8 +429,9 @@ Example: if removing M2 raises ASR from 5\% to 30\%, then M2 is responsible for 
 \section{What counts as ``novelty''}
 A research paper must add something new. Ours:
 \begin{enumerate}
-\item a plug-in gateway that combines fixed rules with a selective ML detector;
-\item detection of fake tools (shadowing) and of silent tool changes (drift);
+\item a plug-in, zero-trust gateway that combines fixed rules with a selective ML detector;
+\item cryptographic schema pinning: detection of fake tools (shadowing) and of silent tool changes (drift);
+\item per-call capability tokens that bind each approval to the exact call that is executed;
 \item value-level data labels combined with argument-level rules written in OPA;
 \item a new, leakage-free benchmark of MCP attacks (A1--A7);
 \item measurement of the security--utility--latency trade-off.
@@ -410,8 +460,27 @@ A research paper must add something new. Ours:
 9 & Created the project folder skeleton \texttt{agentshield/} & Ready for code from Phase~2 onwards \\
 10 & Started this handbook & So you can learn the project step by step \\
 11 & \textbf{Phase 0 setup} (6 Dec 2026): Claude made the Python 3.11 venv, the Git repo and first commit, installed OPA 1.23.0 and pushed to GitHub; you installed Docker Desktop, created the GitHub repo and accounts, and sent the synopsis & The workshop is ready, and the code is backed up online at \texttt{github.com/swarajkumar001/AgentShield} \\
+12 & Flow diagrams and \textbf{Build Step 1} (14 Dec): four sandboxed, deliberately vulnerable MCP servers + 14 tests & Need a lab to attack before building the defence \\
+13 & Read and explained all 8 papers (26 Dec) & Know the field; found that Progent v3 already supports MCP \\
+14 & \textbf{Revision 3 upgrade} (26 Dec): zero-trust framing, per-call capability tokens, Progent-style baseline, sandboxing stretch & A comparison with a ``Zero-Trust Policy \& Sandboxing Layer'' design showed what to add (details below) \\
 \bottomrule
 \end{longtable}
+
+\section{What changed in Revision 3, and why}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+\textbf{Change} & \textbf{Why it matters}\\
+\midrule
+Zero-trust framing (NIST SP 800-207), D-18 & Industry vocabulary; makes ``trust nothing, not even tools'' explicit \\
+M1 called \emph{cryptographic schema pinning} & Same SHA-256 idea, clearer name used in industry \\
+Per-call capability tokens in M3, D-17 & Closes TOCTOU, argument-swap and replay gaps; gives cryptographic audit evidence \\
+Progent-style policy-only baseline, D-11 & Answers the examiners' key question: what do M1 and M2 add? \\
+Novelty restated, D-03 & Honest positioning against Progent, CaMeL and LlamaFirewall \\
+Token tests + ``minus tokens'' ablation & Proves the token works and measures its cost \\
+Server sandboxing (Docker) as stretch & Useful hardening, but not the research contribution \\
+New ``Out of scope'' list & DNS rebinding/MITM, a compromised gateway or LLM, and installer spoofing are not handled \\
+\bottomrule
+\end{tabularx}
 
 \section{What changed in Revision 2, and why}
 \begin{tabularx}{\linewidth}{@{}lL@{}}
@@ -438,8 +507,8 @@ Stretch goals marked & Keeps the 24-week plan realistic \\
 \textbf{File / folder} & \textbf{Purpose}\\
 \midrule
 \multicolumn{2}{@{}l}{\emph{In \texttt{agentshield/docs/thesis/} (moved there on 15 Dec 2026 so they are backed up on GitHub):}}\\
-\texttt{synopsis.pdf} (+ \texttt{.tex}) & Formal proposal for your guide (Revision 2) \\
-\texttt{roadmap.pdf} (+ \texttt{.tex}) & 24-week phase plan + Decision Log (Revision 2) \\
+\texttt{synopsis.pdf} (+ \texttt{.tex}) & Formal proposal for your guide (Revision 3) \\
+\texttt{roadmap.pdf} (+ \texttt{.tex}) & 24-week phase plan + Decision Log (Revision 3) \\
 \texttt{handbook.pdf} (+ \texttt{.tex}) & This learning guide and progress log \\
 \texttt{DECISIONS.md} & Decision Log in Markdown (kept current) \\
 \texttt{rev1\_drafts/} & Old Revision 1 drafts (\texttt{SYNOPSIS.md}, \texttt{ROADMAP.md}), kept for history \\
@@ -1257,6 +1326,7 @@ Tool-metadata integrity (A2, A3, A6) & no & no & no & \textbf{yes (M1)} \\
 Data provenance / taint & no & yes (strong) & no & yes (M2, weaker) \\
 Argument-level rules & no & yes & yes & yes (M3, OPA) \\
 ML injection detector & yes & no & no & yes, only if unsure (M4) \\
+Per-call signed authorisation & no & no & no & \textbf{yes (capability token)} \\
 MCP-native & no & no & yes (v3) & yes \\
 Latency reported per module & partly & no & no & \textbf{yes (planned)} \\
 \bottomrule
@@ -1266,7 +1336,7 @@ Latency reported per module & partly & no & no & \textbf{yes (planned)} \\
 \subsection*{Our honest novelty claim}
 No single idea in AgentShield is new on its own; capabilities (CaMeL), argument policies (Progent) and classifiers (LlamaFirewall) all exist. The contribution is:
 \begin{enumerate}
-\item the \textbf{first MCP gateway that combines} tool-metadata integrity (M1), value-level taint (M2), standard policy-as-code (M3) and a selective detector (M4) in one drop-in proxy;
+\item the \textbf{first zero-trust MCP gateway that combines} tool-metadata integrity (M1), value-level taint (M2), standard policy-as-code with per-call capability tokens (M3) and a selective detector (M4) in one drop-in proxy;
 \item coverage of \textbf{MCP supply-chain attacks} (poisoning, rug pull, shadowing) that the other three defences assume away;
 \item a measured \textbf{security--utility--latency Pareto frontier} with per-module ablation, on AgentDojo, InjecAgent and MCPSecBench.
 \end{enumerate}
@@ -1288,7 +1358,7 @@ No single idea in AgentShield is new on its own; capabilities (CaMeL), argument 
 \node[box,fill=lightbg] (a) at (3,0) {AI Agent\\(LLM via Ollama)};
 \node[draw,thick,rounded corners,fill=accent!8,minimum width=5.2cm,minimum height=4.3cm] (g) at (8.4,0) {};
 \node[font=\bfseries\color{accent}] at (8.4,1.8) {AgentShield Gateway};
-\node[box,minimum width=4.6cm] (s1) at (8.4,0.65) {\textbf{Stage 1} (rules, $<$5\,ms)\\M1 Vetting $\rightarrow$ M2 Taint\\$\rightarrow$ M3 Policy};
+\node[box,minimum width=4.6cm] (s1) at (8.4,0.65) {\textbf{Stage 1} (rules, $<$5\,ms)\\M1 Vetting $\rightarrow$ M2 Taint\\$\rightarrow$ M3 Policy + token};
 \node[box,minimum width=4.6cm] (s2) at (8.4,-1.15) {\textbf{Stage 2} (only if unsure)\\M4 ML detector};
 \draw[arr] (s1) -- node[right,font=\scriptsize]{uncertain} (s2);
 \node[box,fill=tipbg] (t) at (14,0.7) {Tool servers\\files, email, web,\\database, shell};
@@ -1323,7 +1393,7 @@ No single idea in AgentShield is new on its own; capabilities (CaMeL), argument 
 \node[dec,below=of m1] (m2) {\textbf{M2 Taint}\\untrusted data\\to dangerous sink?};
 \node[dec,below=of m2] (m3) {\textbf{M3 Policy (OPA)}\\allowed for this task?};
 \node[dec,below=of m3] (m4) {\textbf{M4 Detector}\\injection score?};
-\node[ok,below=of m4] (fwd) {Forward to the real tool};
+\node[ok,below=of m4] (fwd) {M3 mints a capability token\\forwarder verifies the token\\$\rightarrow$ forward to the real tool};
 \node[box,below=of fwd] (lab2) {M2 labels the result\\TRUSTED / INTERNAL / UNTRUSTED};
 \node[box,fill=storybg,below=of lab2] (back) {Result goes back to the agent};
 \node[blk,right=2.6cm of m2] (block) {\textbf{BLOCK}\\agent gets an error};
@@ -1361,7 +1431,7 @@ No single idea in AgentShield is new on its own; capabilities (CaMeL), argument 
 \midrule
 BLOCK & The call never reaches the tool. The agent receives an error such as ``blocked by policy: untrusted data to send\_email''. \\
 ASK & A human must approve. Used for new tools and borderline cases. \\
-FORWARD & The call goes to the real tool. The result comes back with a taint label, so later checks know where the data came from. \\
+FORWARD & M3 issues a signed one-time capability token for exactly this call; the forwarder checks it (signature, expiry, not used before, arguments unchanged) and only then sends the call to the real tool. The result comes back with a taint label, so later checks know where the data came from. \\
 \bottomrule
 \end{tabularx}
 
@@ -1503,6 +1573,7 @@ ASR & Attack Success Rate: the percentage of attacks that worked \\
 Async & Handling many tasks at once without waiting idly \\
 Baseline & An existing method to compare your results against \\
 Benchmark & A standard set of tests used to compare methods \\
+Capability token & A signed, one-time, short-lived permission for exactly one tool call \\
 CVE / CVSS & Official ID for a known security bug / its severity score (0--10) \\
 Docker / container & A packaged, isolated environment that runs the same everywhere \\
 Entropy & How random or unpredictable some data looks \\
@@ -1510,11 +1581,14 @@ Exfiltration & Stealing data by sending it out of the system \\
 Fine-tuning & Extra training of an existing model on your own data \\
 Gateway / proxy & A middle-man that checks traffic between two parties \\
 Hash (SHA-256) & A fixed-length fingerprint of data; changes if the data changes \\
+HMAC & A keyed hash: only the holder of the secret key can make or check it \\
 Jaccard distance & How different two sets are (0 = same, 1 = completely different) \\
 Least privilege & Give only the permissions needed for the current task \\
 LLM & Large Language Model, e.g.\ GPT, Claude, Llama, Qwen \\
 MCP & Model Context Protocol: the standard plug between AI agents and tools \\
+Macaroon & A Google-designed authorisation token that can be narrowed but never widened \\
 Model-agnostic & Works with any AI model \\
+Nonce & ``Number used once'': a random value that makes a token unique and stops reuse \\
 ONNX & A file format for running ML models fast \\
 OPA / Rego & Open Policy Agent (rule engine) / its rule language \\
 OpenTelemetry / trace / span & Standard for tracking requests / a whole journey / one step \\
@@ -1528,9 +1602,11 @@ Short-circuit & Stopping early once the answer is already known \\
 Sink & A dangerous destination for data (send e-mail, run shell, HTTP post) \\
 Taint & A label meaning ``this data came from an untrusted source'' \\
 Template-disjoint split & Train/test split where rewordings of one attack never cross over \\
+TOCTOU & Time-of-check to time-of-use: something changes between being checked and being used \\
 Tool poisoning & Hiding malicious instructions in a tool's description \\
 Tool shadowing & A fake tool imitating a trusted tool \\
 Utility & How many normal tasks the AI can still complete \\
+Zero trust & ``Never trust, always verify'': check every request, trust nothing by default (NIST SP 800-207) \\
 z-score & How many standard deviations a value is from the average \\
 \bottomrule
 \end{longtable}
@@ -1558,6 +1634,7 @@ z-score & How many standard deviations a value is from the average \\
 \textbf{Version} & \textbf{Date} & \textbf{Changes}\\
 \midrule
 0.1 & 2026-12-06 & First edition: theory (Part I), progress log up to Revision 2 and skeleton creation (Part II), Phase 0 guide (Part III) \\
+0.6 & 2026-12-26 & Revision 3: zero-trust and capability-token theory, Revision 3 change table, token mint/verify in Diagrams 1--2, Progent-style baseline, new glossary terms \\
 0.5 & 2026-12-26 & Papers 2--8 explained in depth (AgentDojo, InjecAgent, MCPSecBench, CaMeL, LlamaFirewall, Progent, Hou survey) + comparison and honest novelty claim; docs moved to \texttt{agentshield/docs/thesis/} \\
 0.4 & 2026-12-14 & Flow diagrams chapter; Build Step 1 (four sandboxed MCP servers, seed script, 14 tests) \\
 0.3 & 2026-12-07 & Phase 1 started: reading list, Paper 1 (Greshake et al.) explained in depth \\

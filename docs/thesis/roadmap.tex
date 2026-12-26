@@ -61,7 +61,7 @@
 \end{itemize}
 \end{minipage}
 \vfill
-{\large Total duration: about 24 weeks \quad$\cdot$\quad Academic Year 2026--27 \quad$\cdot$\quad Revision 2\par}
+{\large Total duration: about 24 weeks \quad$\cdot$\quad Academic Year 2026--27 \quad$\cdot$\quad Revision 3\par}
 \end{titlepage}
 
 \tableofcontents
@@ -102,6 +102,14 @@
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\head{What changed in Revision 3 (26 December 2026)}
+\begin{itemize}
+\item \textbf{Zero-trust framing} (NIST SP 800-207): no tool, server or tool output is trusted by default; every call is verified (D-18).
+\item M1 is described as \textbf{cryptographic tool-schema pinning}; M3 issues a signed, single-use, short-lived \textbf{capability token} for every approved call, bound to the tool, its pinned schema and the exact arguments, and verified by the forwarder just before dispatch (D-17, new Step 4.5).
+\item A \textbf{Progent-style policy-only baseline} (argument rules without M1/M2) is added, because the literature review showed Progent (v3) already supports MCP (D-11).
+\item Sandboxing of untrusted MCP servers is a \textbf{stretch goal}.
+\end{itemize}
 
 \head{What changed in Revision 2}
 \begin{itemize}
@@ -328,23 +336,33 @@ ask contains "tool outside task scope" if {
 \item Write \texttt{opa test} unit tests for every rule (aim for 100\% rule coverage; \texttt{opa test --coverage}).
 \end{itemize}
 
-\subsection{Step 4.5 -- M4 Selective injection detector (Week 14)}
+\subsection{Step 4.5 -- Per-call capability tokens (Week 13, in M3)}
+\begin{itemize}
+\item After an \emph{allow} (or a user approval), mint a token with the claims: \texttt{task\_id}, \texttt{tool} (\texttt{server.tool}), \texttt{schema\_fp} (the M1 pin), \texttt{args\_sha256} (SHA-256 of the canonical JSON arguments), \texttt{taint\_max}, \texttt{nonce}, \texttt{exp} ($\leq$30\,s).
+\item Sign with HMAC-SHA256 using Python's standard \texttt{hmac} and \texttt{hashlib} modules; the key is loaded from the environment, never committed, and rotated per run.
+\item The forwarder \textbf{verifies} immediately before dispatch: valid signature, not expired, nonce not used before, the call's tool and schema still match, and the hash of the arguments \emph{actually being sent} equals \texttt{args\_sha256}. Any mismatch blocks the call.
+\item M5 records the token id and claims with the decision.
+\item Unit tests: argument swap after approval, replay of a used token, expired token, wrong tool, changed schema -- all must be rejected. Measure mint + verify time.
+\item Stretch\stretchgoal: verification by opt-in MCP servers; attenuated sub-tokens (macaroon-style caveats).
+\end{itemize}
+
+\subsection{Step 4.6 -- M4 Selective injection detector (Week 14)}
 \begin{itemize}
 \item Fine-tune \texttt{deberta-v3-small} on the \textbf{template-disjoint train split} plus public prompt-injection datasets; never touch the test templates.
 \item Train on free Colab/Kaggle GPU; export to ONNX and run with ONNX Runtime on CPU.
 \item Invoke M4 only for Stage~2 (uncertain) cases. Thresholds: block if $>0.9$, ask if $0.6$--$0.9$, otherwise allow; tune on a validation split.
 \end{itemize}
 
-\subsection{Step 4.6 -- M5 Audit, OpenTelemetry \& tests (Week 15)}
+\subsection{Step 4.7 -- M5 Audit, OpenTelemetry \& tests (Week 15)}
 \begin{itemize}
-\item Write a JSON audit log for every decision: timestamp, trace id, task id, tool, taint, M1 flags, OPA reasons, M4 score, action.
+\item Write a JSON audit log for every decision: timestamp, trace id, task id, tool, taint, M1 flags, OPA reasons, M4 score, capability-token id, action.
 \item Add \textbf{OpenTelemetry}: one trace per user task, with spans \texttt{prompt} $\rightarrow$ \texttt{tool\_call} $\rightarrow$ \texttt{m1}/\texttt{m2}/\texttt{m3}/\texttt{m4} $\rightarrow$ \texttt{decision}. Record attributes for taint, policy and score. Use FastAPI auto-instrumentation plus manual spans, and export via OTLP.
 \item Put per-module timing in the spans; this gives Phase~6's latency breakdown for free.
 \item Write \texttt{pytest} unit tests for each module (target $\geq$70\% coverage), plus the \texttt{opa test} suite.
 \end{itemize}
 
-\head{Decisions} D-06 taint granularity and matching; D-07 detector; D-08 medium-risk action; D-12 policy engine; D-13 pipeline; D-14 observability; D-15 drift tests.
-\head{Deliverables} Working async gateway with M1--M5; Rego policies with tests; traced decisions.
+\head{Decisions} D-06 taint granularity and matching; D-07 detector; D-08 medium-risk action; D-12 policy engine; D-13 pipeline; D-14 observability; D-15 drift tests; D-17 capability tokens.
+\head{Deliverables} Working async gateway with M1--M5; Rego policies with tests; capability tokens with rejection tests; traced decisions.
 \head{Exit criteria}
 \done Full benchmark runs through the gateway \quad \done Attack success rate clearly below baseline \quad \done Benign success not badly reduced \quad \done Stage-1 p95 measured
 
@@ -392,6 +410,7 @@ No defence & & & & \\
 Spotlighting & & & & \\
 Prompt Guard / LlamaFirewall & & & & \\
 Classifier only (M4) & & & & \\
+Progent-style policy only (no M1/M2) & & & & \\
 Deterministic only (M1--M3) & & & & \\
 \textbf{AgentShield (full)} & & & & \\
 \bottomrule
@@ -400,7 +419,8 @@ Deterministic only (M1--M3) & & & & \\
 
 \item \textbf{Pareto frontier:} plot ASR against utility (and latency) for each configuration, varying the M4 thresholds. This is the main figure of the paper.
 \item \textbf{Per-class breakdown (A1--A7):} show that structural attacks (A2, A3, A6, A7, A4-to-sink) are blocked deterministically, while semantic ones (A1) need M4.
-\item \textbf{Ablations:} full system minus M1, minus M2, minus M3, minus M4; \textbf{value-level vs.\ session-level taint} (expect session-level to collapse utility).
+\item \textbf{Ablations:} full system minus M1, minus M2, minus M3, minus M4, minus capability tokens; \textbf{value-level vs.\ session-level taint} (expect session-level to collapse utility).
+\item \textbf{Key comparison -- what M1 and M2 add beyond Progent-style rules:} report the attacks (rug-pull, shadowing, attacks that use only task-needed tools with attacker-supplied values) that the policy-only baseline misses and AgentShield blocks.
 \item \textbf{Per-module cost:} p50/p95 latency and resident memory for M1, M2, M3 (OPA round trip) and M4 (ONNX), taken from OTel spans and \texttt{psutil}/\texttt{tracemalloc}; also the share of calls that reach Stage~2.
 \item \textbf{Adaptive attacker} (defence-aware):
   \begin{itemize}
@@ -498,7 +518,7 @@ Format: \emph{Context $\rightarrow$ Options $\rightarrow$ Decision $\rightarrow$
 \midrule\endhead
 D-01 & 0 & Primary LLM & Llama 3.1 8B, Qwen 2.5 7B, GPT/Claude API & Qwen 2.5 7B / Llama 3.1 8B via Ollama & Free, local, tool calling, reproducible & Proposed \\
 D-02 & 0 & Agent framework & LangGraph, plain loop, OpenAI Agents SDK & LangGraph (or plain loop) & Popular in industry; MCP adapters & Proposed \\
-D-03 & 1 & Novelty claim & -- & Pareto frontier: deterministic M1--M3 + selective M4 at protocol layer; A1--A7 benchmark & Confirm after literature review & Revised \\
+D-03 & 1 & Novelty claim & -- & Zero-trust MCP gateway: M1 pinning + M2 taint + M3 OPA with capability tokens + selective M4; Pareto frontier; A1--A7 benchmark & No defence checks the tools; Progent v3 already does MCP argument policies & Revised \\
 D-04 & 2 & LLMs to evaluate & 1--4 models & 2--3 (small open, larger open, optional API) & Supports model-agnostic claim & Proposed \\
 D-05 & 3 & Dataset split & Random 60/40; template-disjoint; family-held-out & Template-disjoint + leave-one-family-out test & Random split leaks paraphrases into test and inflates M4 & Revised \\
 D-06 & 4 & Taint granularity \& matching & Session- vs.\ value-level; exact, n-gram, embeddings & Value-level; exact + n-gram after decoding; session-level only as ablation; embeddings stretch & Avoids over-tainting; explainable & Revised \\
@@ -506,12 +526,14 @@ D-07 & 4 & Detector model & DistilBERT, DeBERTa-v3-small, Prompt Guard & DeBERTa
 D-08 & 4 & Medium-risk action & block, ask\_user & ask\_user & Keeps utility; human-in-the-loop & Proposed \\
 D-09 & 5 & Dashboard & Streamlit, React & Streamlit & Fast to build & Proposed \\
 D-10 & 5 & State store & SQLite, Redis, PostgreSQL & SQLite (dev) $\rightarrow$ Redis (scaled) & Enables stateless replicas & Proposed \\
-D-11 & 6 & Baselines \& benchmarks & None, Spotlighting, Prompt Guard, LlamaFirewall, CaMeL; AgentDojo, InjecAgent, MCPSecBench & First four + M1--M3-only; all three benchmarks + own; CaMeL discussed qualitatively & Feasible; covers MCP-specific attacks & Revised \\
+D-11 & 6 & Baselines \& benchmarks & None, Spotlighting, Prompt Guard, LlamaFirewall, Progent-style, CaMeL; AgentDojo, InjecAgent, MCPSecBench & First four + Progent-style policy-only + M1--M3-only; all three benchmarks + own; CaMeL qualitative & Shows what M1/M2 add beyond Progent & Revised \\
 D-12 & 4 & Policy engine (M3) & Custom YAML, OPA/Rego, Cedar & OPA/Rego as sidecar & Industry standard (CNCF), testable, hot-reload & Proposed \\
 D-13 & 4 & Pipeline design & Sequential all-modules; async short-circuit & Async; M1--M3 first, M4 only if uncertain; M5 off hot path & Minimises p95 latency & Proposed \\
 D-14 & 4--5 & Observability (M5) & JSON logs only; JSON + OpenTelemetry & JSON + OTel $\rightarrow$ Collector $\rightarrow$ Jaeger & End-to-end traceability; gives per-module timings & Proposed \\
 D-15 & 4 & Drift tests (M1) & Hash only; z-score; Jaccard; KL; CUSUM & SHA-256 + z-score + Jaccard + new-domain; KL/CUSUM stretch & Catches silent logic changes; cheap & Proposed \\
 D-16 & 1 & Standards mapping & LLM Top 10 only; Agentic Top 10; MCP Top 10 & Agentic 2026 (ASI01--04) + MCP Top 10; LLM Top 10 supplementary & Matches 2026 industry practice & Proposed \\
+D-17 & 4 & Per-call authorisation & Decision only; signed per-call token; macaroon delegation & HMAC-signed single-use token: tool, schema pin, args hash, taint, nonce, expiry; verified before dispatch & Binds decision to executed call; no replay or argument swap; audit evidence & Proposed \\
+D-18 & 0--6 & Framing \& sandboxing & Gateway only; zero trust; sandbox all servers & Zero-trust framing; server sandboxing stretch & Industry vocabulary; sandboxing is ops, not research & Proposed \\
 \bottomrule
 \end{longtable}
 }
@@ -526,6 +548,8 @@ D-16 & 1 & Standards mapping & LLM Top 10 only; Agentic Top 10; MCP Top 10 & Age
 2026-12-06 & D-06 & Granularity fixed to value-level; session-level kept as ablation & Avoid utility collapse; make boundary explicit \\
 2026-12-06 & D-03, D-11 & Pareto-frontier positioning; MCPSecBench added & Stronger thesis claim; MCP-specific evaluation \\
 2026-12-06 & D-12--D-16 & Added OPA/Rego, async pipeline, OTel, drift tests, OWASP Agentic mapping & Revision 2 upgrade \\
+2026-12-26 & D-17, D-18 & Capability tokens; zero-trust framing; server sandboxing stretch & Revision 3 upgrade \\
+2026-12-26 & D-03, D-11 & Novelty restated; Progent-style baseline added & Literature review (Progent v3 supports MCP) \\
  & & & \\[6pt]
 \bottomrule
 \end{tabularx}
